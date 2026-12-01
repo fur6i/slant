@@ -1535,9 +1535,9 @@ function invoke(button) {
       break;
     case 'help-shortcuts': helpDialog(); break;
     case 'help-about':
-      modal('About Margine',`<p>Copyright © 2026 fur6i</p>
-        <p>Margine is an independent Windows app released under the MIT License. Third-party components have their own licenses.</p>
-        <p>Margine stores your documents and preferences on this device. Microsoft Edge WebView2 and Defender SmartScreen send diagnostic or security information to Microsoft under its privacy terms.</p>
+      modal('About Slant',`<p>Copyright © 2026 fur6i</p>
+        <p>Slant is an independent Windows app released under the MIT License. Third-party components have their own licenses.</p>
+        <p>Slant stores your documents and preferences on this device. Microsoft Edge WebView2 and Defender SmartScreen send diagnostic or security information to Microsoft under its privacy terms.</p>
         <p>See the app’s <strong>licenses</strong> folder for the full license, privacy details, and third-party notices.</p>`);
       break;
     case 'dialog-close': dialog.close(); break;
@@ -1566,7 +1566,7 @@ $('appearance-open').addEventListener('click',event=>showMenu(event.currentTarge
 ]));
 systemDark.addEventListener('change',()=>{ if(appearance.theme==='system') applyAppearance(); });
 $('help-open').addEventListener('click',event=>showMenu(event.currentTarget,[
-  option('help-shortcuts','Keyboard shortcuts'),option('help-about','About Margine')
+  option('help-shortcuts','Keyboard shortcuts'),option('help-about','About Slant')
 ]));
 $('export-open').addEventListener('click',event=>showMenu(event.currentTarget,[
   option('export:pdf','Document as PDF','page'),option('export:png',page.board?'Current board as PNG':'Current page as PNG','image'),

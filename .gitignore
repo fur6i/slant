@@ -3,5 +3,5 @@ node_modules/
 .papertrail-build/
 .papertrail-test/
 dist/
-/Margine-GitHub/
+/Slant-GitHub/
 *.log

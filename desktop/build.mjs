@@ -8,7 +8,7 @@ if (process.platform !== 'win32') throw new Error('Build the Windows application
 const root = resolve(import.meta.dirname, '..');
 const scratch = join(root, '.papertrail-build');
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
-const output = join(root, 'dist', 'Margine-' + version);
+const output = join(root, 'dist', 'Slant-' + version);
 const assets = join(output, 'app');
 const sdkVersion = '1.0.3967.48';
 const archiveName = `microsoft.web.webview2.${sdkVersion}.nupkg`;
@@ -77,10 +77,10 @@ for (const [file,source] of Object.entries({
   'tslib-CopyrightNotice.txt':'tslib/CopyrightNotice.txt'
 })) copyFileSync(join(pdfLibModules,source),join(notices,file));
 
-const exe=join(output,'Margine.exe');
+const exe=join(output,'Slant.exe');
 run(compiler,['/nologo','/optimize+','/target:winexe','/platform:x64','/codepage:65001',
   '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
   '/reference:'+join(output,'Microsoft.Web.WebView2.Core.dll'),'/reference:'+join(output,'Microsoft.Web.WebView2.WinForms.dll'),
-  '/win32manifest:'+join(root,'desktop','Margine.manifest'),'/win32icon:'+join(root,'desktop','Margine.ico'),
-  '/out:'+exe,join(root,'desktop','Margine.cs')]);
+  '/win32manifest:'+join(root,'desktop','Slant.manifest'),'/win32icon:'+join(root,'desktop','Slant.ico'),
+  '/out:'+exe,join(root,'desktop','Slant.cs')]);
 console.log(exe);

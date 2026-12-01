@@ -1,6 +1,6 @@
 # Third-party notices
 
-The [MIT License](LICENSE) covers Margine’s original code and documentation. The components below retain their own licenses. Windows builds include the upstream license files in `licenses/`, plus the licenses accompanying PDF.js resources under `app/vendor/`.
+The [MIT License](LICENSE) covers Slant’s original code and documentation. The components below retain their own licenses. Windows builds include the upstream license files in `licenses/`, plus the licenses accompanying PDF.js resources under `app/vendor/`.
 
 | Component | License and provenance |
 | --- | --- |
@@ -12,4 +12,4 @@ The [MIT License](LICENSE) covers Margine’s original code and documentation. T
 
 ## Adobe PDF Core 14 font metrics
 
-The upstream `afm` project and `@pdf-lib/standard-fonts` converted the Adobe font metrics to JSON and compressed them. `pdf-lib` embeds the compressed data and its Adobe copyright notices. Margine’s build adds a notice to the bundle identifying that conversion and pointing to Adobe’s original redistribution terms, supplied as `Adobe-Core14-MustRead.html` in the release’s `licenses` directory. [Adobe notice in standard-fonts](https://github.com/Hopding/standard-fonts/blob/master/font_metrics/MustRead.html) · [Original afm project](https://github.com/chbrown/afm)
+The upstream `afm` project and `@pdf-lib/standard-fonts` converted the Adobe font metrics to JSON and compressed them. `pdf-lib` embeds the compressed data and its Adobe copyright notices. Slant’s build adds a notice to the bundle identifying that conversion and pointing to Adobe’s original redistribution terms, supplied as `Adobe-Core14-MustRead.html` in the release’s `licenses` directory. [Adobe notice in standard-fonts](https://github.com/Hopding/standard-fonts/blob/master/font_metrics/MustRead.html) · [Original afm project](https://github.com/chbrown/afm)

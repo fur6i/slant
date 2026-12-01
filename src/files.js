@@ -96,7 +96,7 @@ export function download(data,name,type) {
   const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));
   const link=document.createElement('a');
   link.href=url;
-  link.download=name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_') || 'Margine';
+  link.download=name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_') || 'Slant';
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
@@ -137,7 +137,7 @@ export async function exportPDF(notebook, progress) {
   const pdf=await PDFDocument.create();
   const sources=new Map();
   pdf.setTitle(notebook.title);
-  pdf.setCreator('Margine');
+  pdf.setCreator('Slant');
   for(const [i,page] of notebook.pages.entries()) {
     progress(i+1,notebook.pages.length);
     if(page.pdf) {
@@ -200,7 +200,7 @@ export async function exportLibrary(workspace) {
   const {notebooks,folders,activeId}=clone(workspace);
   const pdfs=await backupPDFs(notebooks);
   download(JSON.stringify({format:'papertrail-library',version:1,notebooks,folders,activeId,pdfs}),
-    'Margine Library.papertrail-library','application/json');
+    'Slant Library.papertrail-library','application/json');
 }
 
 async function backupPDFs(notebooks) {

@@ -1,6 +1,6 @@
-# Margine
+# Slant
 
-Margine is a local-first Windows desktop workspace for notebooks, infinite whiteboards, and PDF annotation. A new library starts empty.
+Slant is a local-first, open-source Windows app for handwritten notes, infinite whiteboards, and PDF annotation. A new library starts empty.
 
 ## Run on Windows
 
@@ -11,9 +11,9 @@ pnpm install --frozen-lockfile
 pnpm build:windows
 ```
 
-Double-click **Start Margine.cmd** or open `dist/Margine-0.4.3/Margine.exe`. The build uses the Windows .NET Framework compiler and downloads a pinned WebView2 SDK from NuGet. Running Margine requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Close older Margine or Papertrail windows before launching the update. Keep the entire versioned folder together when copying the built app.
+Double-click **Start Slant.cmd** or open `dist/Slant-0.4.4/Slant.exe`. The build uses the Windows .NET Framework compiler and downloads a pinned WebView2 SDK from NuGet. Running Slant requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Close any earlier version before launching the update. Keep the entire versioned folder together when copying the built app.
 
-## Use Margine
+## Use Slant
 
 - Open **Appearance** in the title toolbar to choose Light, Dark, or the Windows setting. Dark paper and whiteboards can be toggled separately. Imported PDFs and exported files retain their document colors.
 - Open several documents and switch between them from the tab strip. Use the **Library** tab to find more documents or return to an open one. The second row of the editor toolbar holds settings for the selected tool.
@@ -27,7 +27,7 @@ Double-click **Start Margine.cmd** or open `dist/Margine-0.4.3/Margine.exe`. The
 - Import a PDF with **Import file** or drag it onto the app. Search notebook titles, page titles, typed text, and text extracted from PDFs.
 - Export a document as PDF, a page or board as PNG, or an editable `.papertrail` backup. Whiteboard images include the area covered by their contents. PDF exports flatten page edits and preserve imported PDF content when possible. Editable backups include the original board coordinates, the pen strokes, and any imported PDF sources.
 
-Margine uses the existing desktop library and preferences in `%LOCALAPPDATA%\Papertrail\Profile`. The app keeps the `.papertrail` and `.papertrail-library` formats so backups can move between versions.
+Slant uses the existing desktop library and preferences in `%LOCALAPPDATA%\Papertrail\Profile`. The app keeps the `.papertrail` and `.papertrail-library` formats so backups can move between versions.
 
 ### Transfer a library from the browser preview
 
@@ -35,10 +35,10 @@ If you created or changed documents in the browser preview, run `pnpm export:leg
 
 ## Design references
 
-Margine uses an original interface and mark. The public Goodnotes guides informed the library and document workflows. PhotoCraft informed the compact tool grouping. [Goodnotes document interface](https://support.goodnotes.com/hc/en-us/articles/13682253498767-Improved-User-Interface) · [PhotoCraft](https://www.getartcraft.com/apps/photocraft)
+Slant uses an original interface and mark. The public Goodnotes guides informed the library and document workflows. PhotoCraft informed the compact tool grouping. [Goodnotes document interface](https://support.goodnotes.com/hc/en-us/articles/13682253498767-Improved-User-Interface) · [PhotoCraft](https://www.getartcraft.com/apps/photocraft)
 
 The interface uses Source Sans 3, version 3.052, distributed under the SIL Open Font License. [Source Sans 3](https://github.com/adobe-fonts/source-sans/releases/tag/3.052R)
 
 ## License and privacy
 
-Copyright © 2026 fur6i. Margine’s original code is available under the [MIT License](LICENSE). See [Legal and privacy](LEGAL.md) and [Third-party notices](THIRD_PARTY_NOTICES.md). In the app, open **Help → About Margine**.
+Copyright © 2026 fur6i. Slant’s original code is available under the [MIT License](LICENSE). See [Legal and privacy](LEGAL.md) and [Third-party notices](THIRD_PARTY_NOTICES.md). In the app, open **Help → About Slant**.

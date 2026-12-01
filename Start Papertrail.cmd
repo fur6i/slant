@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0Start Margine.cmd"
+call "%~dp0Start Slant.cmd"

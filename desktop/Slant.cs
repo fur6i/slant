@@ -10,11 +10,11 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("Margine")]
-[assembly: AssemblyProduct("Margine")]
+[assembly: AssemblyTitle("Slant")]
+[assembly: AssemblyProduct("Slant")]
 [assembly: AssemblyCopyright("Copyright © 2026 fur6i")]
 
-internal static class Margine
+internal static class Slant
 {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string className, string windowName);
@@ -37,12 +37,12 @@ internal static class Margine
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Papertrail", "Profile")
             : Path.GetFullPath(overridePath);
         var instance = "Local\\PapertrailDesktop";
-        var windowTitle = "Margine";
+        var windowTitle = "Slant";
         if (!String.IsNullOrWhiteSpace(overridePath))
         {
             using (var sha = SHA256.Create())
                 instance += "." + BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(profile.ToUpperInvariant())));
-            windowTitle = "Margine (test profile)";
+            windowTitle = "Slant (test profile)";
         }
         using (var mutex = new Mutex(false, instance))
         {
@@ -52,7 +52,11 @@ internal static class Margine
             if (!ownsMutex)
             {
                 var existing = FindWindow(null, windowTitle);
-                if (existing == IntPtr.Zero && String.IsNullOrWhiteSpace(overridePath)) existing = FindWindow(null, "Papertrail");
+                if (existing == IntPtr.Zero && String.IsNullOrWhiteSpace(overridePath))
+                {
+                    existing = FindWindow(null, "Margine");
+                    if (existing == IntPtr.Zero) existing = FindWindow(null, "Papertrail");
+                }
                 if (existing != IntPtr.Zero)
                 {
                     if (IsIconic(existing)) ShowWindow(existing, 9);
@@ -64,14 +68,14 @@ internal static class Margine
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                using (var window = new MargineWindow(profile) { Text = windowTitle }) Application.Run(window);
+                using (var window = new SlantWindow(profile) { Text = windowTitle }) Application.Run(window);
             }
             finally { mutex.ReleaseMutex(); }
         }
     }
 }
 
-internal sealed class MargineWindow : Form
+internal sealed class SlantWindow : Form
 {
     // The local WebView origin is also the IndexedDB and preferences namespace.
     private const string AssetHost = "papertrail.local";
@@ -81,10 +85,10 @@ internal sealed class MargineWindow : Form
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr handle, int attribute, ref int value, int size);
 
-    public MargineWindow(string profilePath)
+    public SlantWindow(string profilePath)
     {
         profile = profilePath;
-        Text = "Margine";
+        Text = "Slant";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(1300, 840);
@@ -101,7 +105,7 @@ internal sealed class MargineWindow : Form
         try
         {
             var assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
-            if (!File.Exists(Path.Combine(assets, "index.html"))) throw new FileNotFoundException("The Margine app folder is missing.");
+            if (!File.Exists(Path.Combine(assets, "index.html"))) throw new FileNotFoundException("The Slant app folder is missing.");
             var environment = await CoreWebView2Environment.CreateAsync(null, profile);
             await editor.EnsureCoreWebView2Async(environment);
             var core = editor.CoreWebView2;
@@ -127,7 +131,7 @@ internal sealed class MargineWindow : Form
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            ShowStartupError("Install the Microsoft Edge WebView2 Runtime and reopen Margine.");
+            ShowStartupError("Install the Microsoft Edge WebView2 Runtime and reopen Slant.");
         }
         catch (Exception error)
         {
@@ -161,7 +165,7 @@ internal sealed class MargineWindow : Form
 
     private void ShowStartupError(string message)
     {
-        MessageBox.Show(this, message, "Margine could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        MessageBox.Show(this, message, "Slant could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
         Close();
     }
 
@@ -175,7 +179,7 @@ internal sealed class MargineWindow : Form
             {
                 using (var picker = new SaveFileDialog())
                 {
-                    picker.Title = "Export from Margine";
+                    picker.Title = "Export from Slant";
                     picker.FileName = Path.GetFileName(download.ResultFilePath);
                     picker.DefaultExt = Path.GetExtension(picker.FileName).TrimStart('.');
                     picker.AddExtension = true;
