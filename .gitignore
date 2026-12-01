@@ -1,0 +1,7 @@
+node_modules/
+.pnpm-store/
+.papertrail-build/
+.papertrail-test/
+dist/
+/Margine-GitHub/
+*.log

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2eb">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
+  <meta name="description" content="Margine is a local workspace for notebooks, infinite whiteboards, and PDF markup.">
+  <title>Margine</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/src/app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header class="app-header">
+      <div class="brand-slot">
+        <button id="home" class="brand" title="Open library"><img src="/mark.svg" alt="" width="30" height="30">Margine</button>
+      </div>
+      <nav class="document-tabs" id="document-tabs" aria-label="Open documents"></nav>
+      <div class="header-actions">
+        <button id="library-toggle" class="icon-button panel-toggle" aria-label="Toggle library sidebar" title="Toggle library sidebar"></button>
+        <button id="search-open" class="icon-button" aria-label="Search notes" title="Search notes (Ctrl+K)"></button>
+        <button id="appearance-open" class="icon-button" aria-label="Appearance" title="Appearance"></button>
+        <button id="help-open" class="icon-button help-button" aria-label="Help" title="Help"></button>
+        <button id="export-open" class="button primary"></button>
+      </div>
+    </header>
+    <div id="workbench" class="workbench" hidden>
+      <div id="toolbar" class="toolbar" role="toolbar" aria-label="Writing tools"></div>
+      <div id="tool-options" class="tool-options" role="toolbar" aria-label="Active tool settings"></div>
+    </div>
+    <div class="app-body">
+      <aside id="library-panel" class="library-panel" aria-label="Document library"></aside>
+      <main id="main" class="main">
+        <section id="library-view" class="library-view" hidden></section>
+        <section id="editor" class="editor" aria-label="Notebook editor" hidden>
+          <div class="desk" id="desk" tabindex="0" aria-label="Note workspace">
+            <div id="sheet-frame" class="sheet-frame">
+              <canvas id="sheet" aria-label="Writable notebook page"></canvas>
+              <div id="selection-tools" class="selection-tools" hidden></div>
+            </div>
+            <div id="minimap" class="minimap" hidden>
+              <canvas id="minimap-preview" width="294" height="168" aria-label="Whiteboard minimap"></canvas>
+              <div class="minimap-controls" id="minimap-controls"></div>
+            </div>
+          </div>
+          <footer id="status" class="status"></footer>
+        </section>
+      </main>
+      <aside id="pages-panel" class="pages-panel" aria-label="Notebook pages" hidden></aside>
+    </div>
+  </div>
+  <dialog id="dialog" class="dialog"></dialog>
+  <div id="menu" class="menu" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <input id="import-file" type="file" accept=".pdf,.papertrail,.papertrail-library,application/pdf" hidden>
+  <input id="insert-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
+</body>
+</html>

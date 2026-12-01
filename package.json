@@ -1,0 +1,20 @@
+{
+  "name": "margine-notebooks",
+  "version": "0.4.2",
+  "author": "fur6i",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "dist\\Margine-0.4.2\\Margine.exe",
+    "desktop": "dist\\Margine-0.4.2\\Margine.exe",
+    "build:windows": "node desktop/build.mjs",
+    "export:legacy": "node legacy-export.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.2.6",
+    "@fontsource/caveat": "5.2.6",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.4.149"
+  }
+}
