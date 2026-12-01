@@ -41,4 +41,4 @@ The interface uses Source Sans 3, version 3.052, distributed under the SIL Open 
 
 ## License and privacy
 
-Copyright © 2026 fur6i. Slant’s original code is available under the [MIT License](LICENSE). See [Legal and privacy](LEGAL.md) and [Third-party notices](THIRD_PARTY_NOTICES.md). In the app, open **Help → About Slant**.
+Maintained by [fur6i](https://github.com/fur6i). Copyright © 2026 fur6i. Slant’s original code is available under the [MIT License](LICENSE). See [Legal and privacy](LEGAL.md) and [Third-party notices](THIRD_PARTY_NOTICES.md). In the app, open **Help → About Slant**.
