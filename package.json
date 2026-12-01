@@ -1,13 +1,13 @@
 {
   "name": "margine-notebooks",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "author": "fur6i",
   "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "dist\\Margine-0.4.2\\Margine.exe",
-    "desktop": "dist\\Margine-0.4.2\\Margine.exe",
+    "start": "dist\\Margine-0.4.3\\Margine.exe",
+    "desktop": "dist\\Margine-0.4.3\\Margine.exe",
     "build:windows": "node desktop/build.mjs",
     "export:legacy": "node legacy-export.mjs"
   },

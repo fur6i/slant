@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm build:windows
 ```
 
-Double-click **Start Margine.cmd** or open `dist/Margine-0.4.2/Margine.exe`. The build uses the Windows .NET Framework compiler and downloads a pinned WebView2 SDK from NuGet. Running Margine requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Close older Margine or Papertrail windows before launching the update. Keep the entire versioned folder together when copying the built app.
+Double-click **Start Margine.cmd** or open `dist/Margine-0.4.3/Margine.exe`. The build uses the Windows .NET Framework compiler and downloads a pinned WebView2 SDK from NuGet. Running Margine requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Close older Margine or Papertrail windows before launching the update. Keep the entire versioned folder together when copying the built app.
 
 ## Use Margine
 

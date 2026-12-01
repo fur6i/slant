@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 if (process.platform !== 'win32') throw new Error('Build the Windows application on Windows.');
@@ -48,17 +48,19 @@ for (const directory of ['cmaps','iccs','standard_fonts','wasm']) copy(join(pdfj
 for (const [to,from] of Object.entries({
   'pdf.mjs':'pdfjs-dist/build/pdf.min.mjs',
   'pdf.worker.mjs':'pdfjs-dist/build/pdf.worker.min.mjs',
-  'pdf-lib.mjs':'pdf-lib/dist/pdf-lib.esm.min.js',
   'inter.woff2':'@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
   'caveat.woff2':'@fontsource/caveat/files/caveat-latin-600-normal.woff2',
   'caveat-bold.woff2':'@fontsource/caveat/files/caveat-latin-700-normal.woff2'
 })) copyFileSync(join(modules,from),join(vendor,to));
+const pdfLibSource=readFileSync(join(modules,'pdf-lib','dist','pdf-lib.esm.min.js'),'utf8');
+const afmNotice='/*! Adobe Core 14 AFM metrics were converted to JSON, compressed, and bundled upstream by afm, @pdf-lib/standard-fonts, and pdf-lib. See licenses/Adobe-Core14-MustRead.html and licenses/THIRD_PARTY_NOTICES.md in the application folder. */';
+writeFileSync(join(vendor,'pdf-lib.mjs'),afmNotice+'\n'+pdfLibSource);
 
 for (const name of ['Microsoft.Web.WebView2.Core','Microsoft.Web.WebView2.WinForms'])
   copyFileSync(join(sdk,'lib','net462',name+'.dll'),join(output,name+'.dll'));
 copyFileSync(join(sdk,'runtimes','win-x64','native','WebView2Loader.dll'),join(output,'WebView2Loader.dll'));
 const notices=join(output,'licenses');
-mkdirSync(notices,{recursive:true});
+copy(join(root,'licenses'),notices);
 for (const file of ['LICENSE','LEGAL.md','THIRD_PARTY_NOTICES.md']) copyFileSync(join(root,file),join(notices,file));
 copyFileSync(join(sdk,'LICENSE.txt'),join(notices,'WebView2.txt'));
 copyFileSync(join(sdk,'NOTICE.txt'),join(notices,'WebView2-NOTICE.txt'));
