@@ -23,15 +23,17 @@ function luminance(channels) {
 
 export function darkInk(color,background=darkPage) {
   if(!/^#[0-9a-f]{6}$/i.test(color)) return color;
-  const channels=rgb(color);
-  if(color.toLowerCase()==='#302b43'||channels.every(channel=>channel===channels[0]&&channel<=32)) return '#ffffff';
   const key=color+'/'+background;
   const cached=darkColors.get(key);
   if(cached) return cached;
+  const channels=rgb(color);
   const minimum=(luminance(rgb(background))+.05)*4.5-.05;
   let chosen=channels;
-  for(let mix=.125;luminance(chosen)<minimum&&mix<=1;mix+=.125) {
-    chosen=channels.map(channel=>Math.round(channel+(255-channel)*mix));
+  if(color.toLowerCase()==='#302b43'||channels.every(channel=>channel===channels[0]&&channel<=32)) chosen=[255,255,255];
+  else {
+    for(let mix=.125;luminance(chosen)<minimum&&mix<=1;mix+=.125) {
+      chosen=channels.map(channel=>Math.round(channel+(255-channel)*mix));
+    }
   }
   const result='#'+chosen.map(channel=>channel.toString(16).padStart(2,'0')).join('');
   if(darkColors.size>=256) darkColors.clear();
@@ -150,7 +152,7 @@ function drawShape(ctx,item,color,dark) {
     ctx.lineTo(x2,y2);
     if(mode==='arrow') {
       const length=Math.hypot(x2-x,y2-y);
-      const side=Math.min(14,length*.46);
+      const side=Math.min(item.arrowSize??14,length*.46);
       const angle=Math.atan2(y2-y,x2-x);
       for(const turn of [-.55,.55]) {
         ctx.moveTo(x2,y2);
@@ -168,24 +170,26 @@ function drawShape(ctx,item,color,dark) {
 }
 
 function stickyText(item) {
-  return {size:17,font:'sans',weight:550,maxWidth:item.width-28,value:item.value};
+  return {size:17,font:'sans',weight:550,maxWidth:item.width/(item.textScale??1)-28,value:item.value};
 }
 
 export function stickyHeight(item) {
   const text=stickyText(item);
   setTextStyle(measuring,text);
-  return Math.max(92,textLines(measuring,text).length*22+32);
+  return Math.max(92,textLines(measuring,text).length*22+32)*(item.textScale??1);
 }
 
 function drawSticky(ctx,item) {
   ctx.translate(item.x,item.y);
+  const scale=item.textScale??1,width=item.width/scale,height=item.height/scale;
+  ctx.scale(scale,scale);
   ctx.fillStyle='#47365e14';
   ctx.beginPath();
-  ctx.roundRect(1,3,item.width,item.height,8);
+  ctx.roundRect(1,3,width,height,8);
   ctx.fill();
   ctx.fillStyle=item.fill;
   ctx.beginPath();
-  ctx.roundRect(0,0,item.width,item.height,8);
+  ctx.roundRect(0,0,width,height,8);
   ctx.fill();
   ctx.clip();
   const text=stickyText(item);
@@ -217,20 +221,35 @@ function drawElement(ctx,item,dark,background) {
 export function renderSurface(canvas,page,options={}) {
   const ctx=canvas.getContext('2d');
   ctx.setTransform(canvas.width/page.width,0,0,canvas.height/page.height,0,0);
-  ctx.clearRect(0,0,page.width,page.height);
-  if(!options.transparent) drawPaper(ctx,page,options.dark);
-  if(options.background) ctx.drawImage(options.background,0,0,page.width,page.height);
+  if(options.layer!=='append') ctx.clearRect(0,0,page.width,page.height);
+  if(options.layer!=='overlay'&&options.layer!=='append') {
+    if(!options.transparent) drawPaper(ctx,page,options.dark);
+    if(options.background) ctx.drawImage(options.background,0,0,page.width,page.height);
+  }
   drawScene(ctx,page,options);
 }
 
 function drawScene(ctx,page,options,visible=null) {
-  for(const item of page.elements) if(!visible||intersects(elementBounds(item),visible)) drawElement(ctx,item,options.dark,options.inkSurface);
+  if(options.layer!=='overlay') {
+    for(const item of options.elements??page.elements) {
+      if(!visible||intersects(elementBounds(item),visible)) drawElement(ctx,item,options.dark,options.inkSurface);
+    }
+  }
+  if(options.floating) {
+    const {items,x,y,dx,dy,factor}=options.floating;
+    ctx.save();
+    ctx.translate(x+dx,y+dy);
+    ctx.scale(factor,factor);
+    ctx.translate(-x,-y);
+    for(const item of items) drawElement(ctx,item,options.dark,options.inkSurface);
+    ctx.restore();
+  }
   if(options.draft) drawElement(ctx,options.draft,options.dark,options.inkSurface);
   if(options.selection||options.selectionPath) {
     ctx.save();
     ctx.fillStyle='#ba735d2b';
     ctx.strokeStyle=options.dark?'#efa989':'#94523b';
-    const zoom=options.camera?.zoom??1;
+    const zoom=options.camera?.zoom??options.zoom??1;
     ctx.lineWidth=1.4/zoom;
     ctx.setLineDash([5/zoom,4/zoom]);
     if(options.selectionPath) {
@@ -257,10 +276,13 @@ export function renderBoard(canvas,page,options) {
   const background=custom??(dark?darkBoard:'#fcfbfe');
   const ctx=canvas.getContext('2d');
   ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
-  ctx.fillStyle=background;
-  ctx.fillRect(0,0,width,height);
+  const drawBackground=options.layer!=='overlay'&&options.layer!=='append';
+  if(drawBackground) {
+    ctx.fillStyle=background;
+    ctx.fillRect(0,0,width,height);
+  } else if(options.layer==='overlay') ctx.clearRect(0,0,width,height);
   const visible=viewportBounds(camera,width,height);
-  if(page.paper!=='blank'&&!options.hidePattern) {
+  if(drawBackground&&page.paper!=='blank'&&!options.hidePattern) {
     const step=24*2**Math.round(Math.log2(1/camera.zoom));
     const startX=Math.floor(visible.left/step)*step;
     const startY=Math.floor(visible.top/step)*step;
@@ -296,7 +318,19 @@ export function boxFromPoints(a,b,padding=0) {
 }
 
 export function elementBounds(item) {
-  if(item.kind==='shape') return boxFromPoints(item,{x:item.x2,y:item.y2},item.w/2);
+  if(item.kind==='shape') {
+    const bounds=boxFromPoints(item,{x:item.x2,y:item.y2},item.w/2);
+    if(item.mode==='arrow') {
+      const angle=Math.atan2(item.y2-item.y,item.x2-item.x);
+      const side=Math.min(item.arrowSize??14,Math.hypot(item.x2-item.x,item.y2-item.y)*.46);
+      for(const offset of [-.55,.55]) {
+        const x=item.x2-side*Math.cos(angle+offset),y=item.y2-side*Math.sin(angle+offset);
+        bounds.left=Math.min(bounds.left,x-item.w/2); bounds.right=Math.max(bounds.right,x+item.w/2);
+        bounds.top=Math.min(bounds.top,y-item.w/2); bounds.bottom=Math.max(bounds.bottom,y+item.w/2);
+      }
+    }
+    return bounds;
+  }
   if(item.kind==='image'||item.kind==='sticky') return boxFromPoints(item,{x:item.x+item.width,y:item.y+item.height});
   if(item.kind==='text') {
     setTextStyle(measuring,item);
@@ -320,14 +354,14 @@ export function elementBounds(item) {
 
 export function lassoHits(item,region) {
   const bounds=elementBounds(item);
-  if(!(item.kind==='shape'&&item.mode==='arrow')&&!intersects(bounds,region.bounds)) return false;
+  if(!intersects(bounds,region.bounds)) return false;
   if(item.points) return region.hitsPath(item.points);
   if(item.kind==='shape'&&['line','arrow'].includes(item.mode)) {
     const tip={x:item.x2,y:item.y2};
     const shaft=region.hitsPath([item,tip]);
     if(shaft||item.mode==='line') return shaft;
     const angle=Math.atan2(item.y2-item.y,item.x2-item.x);
-    const length=Math.min(14,Math.hypot(item.x2-item.x,item.y2-item.y)*.46);
+    const length=Math.min(item.arrowSize??14,Math.hypot(item.x2-item.x,item.y2-item.y)*.46);
     return [-.55,.55].some(offset=>region.hitsPath([tip,
       {x:tip.x-length*Math.cos(angle+offset),y:tip.y-length*Math.sin(angle+offset)}]));
   }
@@ -391,4 +425,45 @@ export function translateElement(item,dx,dy) {
     item.y+=dy;
     if(item.kind==='shape') { item.x2+=dx; item.y2+=dy; }
   }
+}
+
+export function selectionScaleLimits(items) {
+  let min=.1,max=12;
+  const limit=(value,lower,upper)=>{
+    if(value>0) { min=Math.max(min,lower/value); max=Math.min(max,upper/value); }
+  };
+  for(const item of items) {
+    if(item.kind==='sticky') {
+      limit(item.width,40,2000);
+      limit(item.height,24,30_000);
+    } else if(item.kind==='image') {
+      limit(item.width,.01,1e5);
+      limit(item.height,.01,1e5);
+    } else if(item.kind==='text') {
+      limit(item.size,.1,1e5);
+      limit(item.maxWidth,.01,1e5);
+    } else limit(item.w,.01,1e5);
+  }
+  return {min:Math.min(1,min),max:Math.max(1,max)};
+}
+
+export function transformedElement(item,{x,y,dx,dy,factor}) {
+  const moveX=value=>x+(value-x)*factor+dx,moveY=value=>y+(value-y)*factor+dy;
+  if(item.points) return {...item,w:item.w*factor,
+    points:item.points.map(point=>({...point,x:moveX(point.x),y:moveY(point.y)}))};
+  const next={...item,x:moveX(item.x),y:moveY(item.y)};
+  if(item.kind==='shape') {
+    Object.assign(next,{x2:moveX(item.x2),y2:moveY(item.y2),w:item.w*factor});
+    if(item.mode==='arrow'&&factor!==1) next.arrowSize=(item.arrowSize??14)*factor;
+  }
+  if(item.kind==='text') {
+    next.size*=factor;
+    if(item.maxWidth) next.maxWidth*=factor;
+  }
+  if(item.kind==='image'||item.kind==='sticky') {
+    next.width*=factor;
+    next.height*=factor;
+    if(item.kind==='sticky'&&factor!==1) next.textScale=(item.textScale??1)*factor;
+  }
+  return next;
 }

@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -81,6 +82,9 @@ internal sealed class SlantWindow : Form
     private const string AssetHost = "papertrail.local";
     private readonly string profile;
     private readonly WebView2 editor;
+    private bool editorReady;
+    private bool closeApproved;
+    private TaskCompletionSource<bool> closeRequest;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr handle, int attribute, ref int value, int size);
@@ -126,7 +130,7 @@ internal sealed class SlantWindow : Form
                 permission.State = CoreWebView2PermissionState.Deny;
             };
             core.DownloadStarting += SaveExport;
-            core.WebMessageReceived += UpdateAppearance;
+            core.WebMessageReceived += ReceiveEditorMessage;
             core.Navigate("https://" + AssetHost + "/index.html");
         }
         catch (WebView2RuntimeNotFoundException)
@@ -139,10 +143,41 @@ internal sealed class SlantWindow : Form
         }
     }
 
-    private void UpdateAppearance(object sender, CoreWebView2WebMessageReceivedEventArgs message)
+    protected override async void OnFormClosing(FormClosingEventArgs args)
+    {
+        base.OnFormClosing(args);
+        if (args.Cancel || closeApproved || !editorReady) return;
+        args.Cancel = true;
+        if (closeRequest != null) return;
+
+        var request = new TaskCompletionSource<bool>();
+        closeRequest = request;
+        var saved = false;
+        try
+        {
+            editor.CoreWebView2.PostWebMessageAsString("flush-save");
+            var completed = await Task.WhenAny(request.Task, Task.Delay(6000));
+            saved = completed == request.Task && request.Task.Result;
+        }
+        catch (InvalidOperationException) { }
+        finally { closeRequest = null; }
+        if (IsDisposed) return;
+        if (!saved && MessageBox.Show(this, "Slant could not finish saving your edits. Close anyway?", "Slant",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        closeApproved = true;
+        BeginInvoke(new Action(Close));
+    }
+
+    private void ReceiveEditorMessage(object sender, CoreWebView2WebMessageReceivedEventArgs message)
     {
         if (!IsLocalAsset(message.Source) || new Uri(message.Source).AbsolutePath != "/index.html") return;
         var value = message.WebMessageAsJson;
+        if (value == "\"editor-ready\"") { editorReady = true; return; }
+        if (value == "\"save-complete\"" || value == "\"save-incomplete\"")
+        {
+            if (closeRequest != null) closeRequest.TrySetResult(value == "\"save-complete\"");
+            return;
+        }
         if (value != "\"appearance:dark\"" && value != "\"appearance:light\"") return;
         var dark = value == "\"appearance:dark\"";
         var darkFlag = dark ? 1 : 0;

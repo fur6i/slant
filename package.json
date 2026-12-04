@@ -1,14 +1,14 @@
 {
   "name": "slant-notes",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "A local-first, open-source Windows app for handwritten notes, infinite whiteboards, and PDF annotation.",
   "author": "fur6i",
   "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "dist\\Slant-0.4.4\\Slant.exe",
-    "desktop": "dist\\Slant-0.4.4\\Slant.exe",
+    "start": "dist\\Slant-0.4.5\\Slant.exe",
+    "desktop": "dist\\Slant-0.4.5\\Slant.exe",
     "build:windows": "node desktop/build.mjs",
     "export:legacy": "node legacy-export.mjs"
   },

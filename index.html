@@ -37,11 +37,16 @@
         <section id="editor" class="editor" aria-label="Notebook editor" hidden>
           <div class="desk" id="desk" tabindex="0" aria-label="Note workspace">
             <div id="sheet-frame" class="sheet-frame">
+              <canvas id="sheet-base" aria-hidden="true"></canvas>
               <canvas id="sheet" aria-label="Writable notebook page"></canvas>
+              <div id="selection-handle" class="selection-handle" aria-hidden="true" hidden></div>
               <div id="selection-tools" class="selection-tools" hidden></div>
             </div>
             <div id="minimap" class="minimap" hidden>
-              <canvas id="minimap-preview" width="294" height="168" aria-label="Whiteboard minimap"></canvas>
+              <div class="minimap-view">
+                <canvas id="minimap-preview" width="294" height="168" aria-label="Whiteboard minimap"></canvas>
+                <div id="minimap-viewport" class="minimap-viewport" aria-hidden="true"></div>
+              </div>
               <div class="minimap-controls" id="minimap-controls"></div>
             </div>
           </div>

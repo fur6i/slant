@@ -223,7 +223,8 @@ const percentage=value=>value===undefined||(Number.isFinite(value)&&value>=0&&va
 function validateElement(item) {
   if(!item||typeof item!=='object') return false;
   if(item.kind==='sticky') return [item.x,item.y].every(coordinate)&&[item.width,item.height].every(number)
-    &&item.width>=40&&item.height>=24&&item.width<=2000&&item.height<=30_000&&text(item.value)&&color(item.fill);
+    &&item.width>=39.999&&item.height>=23.999&&item.width<=2000.001&&item.height<=30_000.001&&text(item.value)&&color(item.fill)
+    &&(item.textScale===undefined||(number(item.textScale)&&item.textScale>0&&item.width/item.textScale>28));
   if(item.kind==='image') {
     return [item.x,item.y].every(coordinate)&&[item.width,item.height].every(number)&&item.width>0&&item.height>0
       && typeof item.src==='string' && /^data:image\/(png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/.test(item.src);
@@ -233,7 +234,8 @@ function validateElement(item) {
     && (item.rotation===undefined||number(item.rotation))&&(item.weight===undefined||number(item.weight))
     && (item.maxWidth===undefined||(number(item.maxWidth)&&item.maxWidth>0));
   if(item.kind==='shape') return [item.x,item.y,item.x2,item.y2].every(coordinate)&&number(item.w)&&item.w>0
-    && ['rectangle','ellipse','line','arrow'].includes(item.mode)&&(item.fill==null||color(item.fill));
+    && ['rectangle','ellipse','line','arrow'].includes(item.mode)&&(item.fill==null||color(item.fill))
+    &&(item.arrowSize===undefined||(Number.isFinite(item.arrowSize)&&item.arrowSize>0));
   return ['pen','marker'].includes(item.kind)&&number(item.w)&&item.w>0
     && (item.profile===undefined||Object.hasOwn(PENS,item.profile))&&[item.sharpness,item.sensitivity,item.smoothing].every(percentage)
     && Array.isArray(item.points)&&item.points.length>0

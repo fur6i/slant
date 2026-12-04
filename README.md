@@ -11,13 +11,14 @@ pnpm install --frozen-lockfile
 pnpm build:windows
 ```
 
-Double-click **Start Slant.cmd** or open `dist/Slant-0.4.4/Slant.exe`. The build uses the Windows .NET Framework compiler and downloads a pinned WebView2 SDK from NuGet. Running Slant requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Close any earlier version before launching the update. Keep the entire versioned folder together when copying the built app.
+Double-click **Start Slant.cmd** or open `dist/Slant-0.4.5/Slant.exe`. The build uses the Windows .NET Framework compiler and downloads a pinned WebView2 SDK from NuGet. Running Slant requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Close any earlier version before launching the update. Keep the entire versioned folder together when copying the built app.
 
 ## Use Slant
 
 - Open **Appearance** in the title toolbar to choose Light, Dark, or the Windows setting. Dark paper and whiteboards can be toggled separately. Imported PDFs and exported files retain their document colors.
 - Open several documents and switch between them from the tab strip. Use the **Library** tab to find more documents or return to an open one. The second row of the editor toolbar holds settings for the selected tool.
-- Choose **Freehand** or **Rectangle** in the lasso tool settings. Draw a loop to select items, then use **Color** above the selection to recolor ink, text, shapes, or sticky notes. Undo restores the previous colors.
+- Choose **Freehand** or **Rectangle** in the lasso tool settings. Use **Color** above the selection to recolor ink, text, shapes, and sticky notes. Drag the lower-right handle, or use **Shrink selection** and **Enlarge selection**, to resize proportionally. Undo restores the previous size or colors.
+- Use **Add custom color** (`+`) beside the default swatches to add a reusable slot. Open **Manage custom colors** (`…`) to edit or remove a slot. The selection color menu also shows saved swatches.
 - Choose **Background** in the whiteboard toolbar to set the current board's pattern and color. Choose **Follow appearance** for automatic light and dark backgrounds. A manually chosen board background is also included in its exports.
 
 - Create a notebook, whiteboard, or quick note from the workspace. Browse recent documents or switch the library between grid and list views. Use folders, favorites, and bookmarks to organize your work.

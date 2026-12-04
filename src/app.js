@@ -2,7 +2,7 @@ import { icon } from './icons.js';
 import { BOARD_BACKGROUNDS, BOARD_COLORS, BOARD_TEMPLATES, clone, COVERS, emptyWorkspace, escapeHTML as esc, hexColor, kindOf, loadWorkspace,
   makeBoardPage, makeNotebook, makeNotebookPage, makeWhiteboard, PAPER, PAPER_SIZES, saveWorkspace, sticky, STICKY_COLORS, uid } from './model.js';
 import { boardUsesDarkInk, boxFromPoints, contentBounds, darkInk, elementBounds, hitElement, intersects, lassoHits, onImageReady, renderBoard,
-  renderSurface, stickyHeight, translateElement } from './ink.js';
+  renderSurface, selectionScaleLimits, stickyHeight, transformedElement, translateElement } from './ink.js';
 import { BOARD_MAX_ZOOM, BOARD_MIN_ZOOM, cameraAt, project, unproject, viewportBounds, zoomAround } from './board.js';
 import { drawPenPreview, PENS } from './pens.js';
 import { lassoRegion } from './lasso.js';
@@ -10,7 +10,7 @@ import { DOCUMENTS, libraryMarkup } from './library.js';
 import { exportLibrary, exportNotebook, exportPDF, exportPNG, importLibrary, importNotebook, importPDF, pdfBackground, readImage } from './files.js';
 
 const $=id=>document.getElementById(id);
-const sheet=$('sheet'), desk=$('desk'), dialog=$('dialog'), menu=$('menu');
+const sheet=$('sheet'), sheetBase=$('sheet-base'), desk=$('desk'), dialog=$('dialog'), menu=$('menu');
 const isCompact=matchMedia('(max-width:760px)');
 const systemDark=matchMedia('(prefers-color-scheme: dark)');
 const THEMES={system:['Use Windows setting','display'],light:['Light','sun'],dark:['Dark','moon']};
@@ -28,6 +28,7 @@ const TOOL_SETTINGS={
 };
 const SWATCHES={'#302b43':'Ink','#8054db':'Violet','#367fbf':'Blue','#479a88':'Teal','#d55769':'Rose','#f4c851':'Gold'};
 const SELECTION_COLORS={...SWATCHES,'#ffffff':'White','#000000':'Black'};
+let customColors=[];
 const LASSO_MODES={freehand:'Freehand',rectangle:'Rectangle'};
 const SHAPES={rectangle:'Rectangle',ellipse:'Ellipse',line:'Line',arrow:'Arrow'};
 const ZOOM_STEPS=[.25,.4,.5,.65,.75,.85,1,1.15,1.25,1.5,1.75,2,2.5,3];
@@ -49,9 +50,13 @@ let pointer=null, selection=new Set(), imagePlacement=null, clipboard=[];
 let lassoMode='freehand';
 let frame=0, toastTimer=0, menuAnchor=null, saveRevision=0, saveStatus='saved', storageReady=true;
 let saveQueue=Promise.resolve();
+let queuedRevision=0, saveTimer=0, saveWindowStart=null;
+let paintedScene=null, sceneAppend=null, overlayVisible=false;
+let previewTimer=0, previewPage=null;
 let openDialogAction=null;
 let activeBackground=null, backgroundRequest=0;
 let lastStickyColor=Object.keys(STICKY_COLORS)[0], spacePan=false, minimapOpen=true, minimapCamera=null, mapDrag=null;
+let minimapViewport=null;
 let cameraTimer=0, touchGesture=null;
 const boardTouches=new Map();
 
@@ -63,6 +68,7 @@ function applyAppearance() {
   if(!workspace) return;
   paintHeader();
   if(view==='editor') {
+    minimapCamera=null;
     renderToolbar();
     renderPages();
     schedulePaint();
@@ -123,12 +129,33 @@ function toast(message,duration=3000) {
   if(duration) toastTimer=setTimeout(()=>$('toast').hidden=true,duration);
 }
 
-function persist(removedPDFs=[]) {
+function persist(removedPDFs=[],defer=false) {
   if(!storageReady) return;
-  const revision=++saveRevision;
+  ++saveRevision;
   for(const id of removedPDFs) pendingPDFRemovals.add(id);
-  saveStatus='saving';
-  paintSaveStatus();
+  if(saveStatus!=='saving') { saveStatus='saving'; paintSaveStatus(); }
+  if(!defer) { flushSave(); return; }
+  clearTimeout(saveTimer);
+  saveWindowStart??=performance.now();
+  saveTimer=setTimeout(saveAfterInput,Math.min(280,Math.max(0,1500-(performance.now()-saveWindowStart))));
+}
+
+function saveAfterInput() {
+  const remaining=1500-(performance.now()-saveWindowStart);
+  if((pointer||boardTouches.size)&&remaining>0) {
+    saveTimer=setTimeout(saveAfterInput,Math.min(120,remaining));
+    return;
+  }
+  flushSave();
+}
+
+function flushSave() {
+  clearTimeout(saveTimer);
+  saveTimer=0;
+  saveWindowStart=null;
+  const revision=saveRevision;
+  if(revision===queuedRevision) return saveQueue;
+  queuedRevision=revision;
   saveQueue=saveQueue.then(async()=>{
     if(revision!==saveRevision) return;
     const removals=[...pendingPDFRemovals];
@@ -143,6 +170,7 @@ function persist(removedPDFs=[]) {
         'Saving failed. Export a notebook backup to keep your changes.',0);
     }
   });
+  return saveQueue;
 }
 
 function paintSaveStatus() {
@@ -248,24 +276,26 @@ function undoStack() {
   return history.get(page.id);
 }
 
-function makeCheckpoint(before=clone(page.elements)) {
+function replaceElements(elements,appended=null) {
   const stack=undoStack();
-  stack.undo.push(before);
+  // Completed elements are immutable, so history can share unchanged strokes.
+  stack.undo.push(page.elements);
   if(stack.undo.length>45) stack.undo.shift();
   stack.redo.length=0;
+  sceneAppend=appended?{previous:page.elements,next:elements,items:appended}:null;
+  page.elements=elements;
+  commitElements();
 }
 
-function changeElements(update) {
-  makeCheckpoint();
-  update(page.elements);
-  commitElements();
+function appendElements(items) {
+  replaceElements([...page.elements,...items],items);
 }
 
 function commitElements() {
   notebook.updatedAt=Date.now();
-  persist();
+  persist([],true);
   renderToolHistory();
-  repaintThumbnail();
+  schedulePreviews(true);
   schedulePaint();
 }
 
@@ -281,13 +311,14 @@ function renderToolbar() {
   const setting=TOOL_SETTINGS[tool];
   const visualColor=color=>darkPaper(page)?darkInk(color,hexColor(page.backgroundColor)??undefined):color;
   const activeName=TOOL_LIST.find(([id])=>id===tool)?.[1];
+  const slots=[...customColors];
+  if(setting?.color&&!Object.hasOwn(SWATCHES,setting.color)&&!slots.includes(setting.color)) slots.push(setting.color);
   const palette=setting?.color?`<div class="tool-group palette">
-    ${Object.entries(SWATCHES).map(([color,name])=>`<button type="button" class="swatch ${color===setting.color?'active':''}" title="${name}" aria-label="${name}"
+    ${[...Object.entries(SWATCHES),...slots.map(color=>[color,'Custom '+color.toUpperCase()])].map(([color,name])=>`<button type="button" class="swatch ${color===setting.color?'active':''}" title="${name}" aria-label="${name}"
       aria-pressed="${color===setting.color}" data-action="color:${color}" style="--swatch:${visualColor(color)}"><span></span></button>`).join('')}
-    <label class="swatch custom-swatch ${Object.hasOwn(SWATCHES,setting.color)?'':'active'}" title="Custom color">
-      <span style="--swatch:${Object.hasOwn(SWATCHES,setting.color)?'conic-gradient(#e58994,#e7c870,#7bc7a1,#82a7e8,#c099dc,#e58994)':visualColor(setting.color)}"></span>
-      <input type="color" aria-label="Custom color" value="${setting.color}">
-    </label></div>`:'';
+    ${iconButton('palette-add','plus','Add custom color',{size:15})}
+    ${customColors.length?iconButton('palette-menu','more','Manage custom colors',{size:15}):''}
+  </div>`:'';
   const toolButton=([id,label,key])=>iconButton('tool:'+id,id,label,{active:tool===id,shortcut:key});
   const instruments=TOOL_LIST.filter(([id])=>id!=='sticky'||page.board);
   $('toolbar').innerHTML=`<div class="tool-group view-tools">
@@ -394,6 +425,21 @@ function repaintThumbnail() {
   if(canvas) drawThumbnail(canvas);
 }
 
+function schedulePreviews(thumbnail=false) {
+  if(thumbnail) previewPage=page;
+  clearTimeout(previewTimer);
+  previewTimer=setTimeout(()=>{
+    if(view!=='editor') { previewPage=null; return; }
+    if(pointer||boardTouches.size||mapDrag) { schedulePreviews(); return; }
+    if(previewPage===page) repaintThumbnail();
+    previewPage=null;
+    if(page.board&&minimapOpen) {
+      minimapCamera=null;
+      schedulePaint();
+    }
+  },230);
+}
+
 function paintZoom() {
   if($('zoom-label')) $('zoom-label').textContent=(scale<.1?Number((scale*100).toFixed(1)):Math.round(scale*100))+'%';
 }
@@ -409,8 +455,12 @@ function sizeSheet() {
   sheet.style.width=width+'px';
   sheet.style.height=height+'px';
   const w=Math.max(1,Math.round(width*dpr)),h=Math.max(1,Math.round(height*dpr));
-  if(sheet.width!==w) sheet.width=w;
-  if(sheet.height!==h) sheet.height=h;
+  if(sheet.width!==w||sheet.height!==h) {
+    sheet.width=sheetBase.width=w;
+    sheet.height=sheetBase.height=h;
+    paintedScene=null;
+    overlayVisible=false;
+  }
   $('sheet-frame').classList.toggle('oversize',!page.board&&width>desk.clientWidth-20);
   paintZoom();
   schedulePaint();
@@ -421,23 +471,54 @@ function schedulePaint() {
   frame=requestAnimationFrame(()=>{
     frame=0;
     if(view!=='editor'||!page) return;
-    const currentBox=pointer?.type==='box'?boxFromPoints(pointer.start,pointer.last):selectionBounds();
-    const options={draft:pointer?.draft,selection:currentBox,dark:darkPaper(page),
-      selecting:pointer?.type==='box',selectionPath:pointer?.type==='lasso'?pointer.points:null};
-    if(page.board) {
-      renderBoard(sheet,page,{...options,camera:page.camera,width:sheet.clientWidth,height:sheet.clientHeight});
-      if(minimapOpen&&pointer?.type!=='stroke'&&pointer?.type!=='shape') paintMinimap();
-    } else renderSurface(sheet,page,{...options,background:activeBackground});
-    const actions=$('selection-tools');
-    actions.hidden=!selection.size||!currentBox||Boolean(pointer)||tool!=='lasso';
-    if(!actions.hidden&&currentBox) {
-      actions.querySelector('[data-action="selection-colors"]').disabled=!page.elements.some(item=>selection.has(item.id)&&elementColor(item));
-      const point=page.board?project({x:currentBox.left,y:currentBox.top},page.camera,sheet.clientWidth,sheet.clientHeight):
-        {x:currentBox.left*scale,y:currentBox.top*scale};
-      actions.style.left=Math.max(2,Math.min(sheet.clientWidth-actions.offsetWidth-2,point.x))+'px';
-      actions.style.top=Math.max(2,Math.min(sheet.clientHeight-34,point.y-37))+'px';
-    }
+    paintEditor();
   });
+}
+
+function paintEditor() {
+  const width=sheet.clientWidth,height=sheet.clientHeight;
+  if(!width||!height) return;
+  const dark=darkPaper(page), camera=page.board?page.camera:null;
+  const elements=pointer?.remaining??page.elements;
+  const options={dark,camera,width,height,background:activeBackground,zoom:scale};
+  const renderLayer=page.board?renderBoard:renderSurface;
+  const sameSurface=paintedScene?.page===page&&paintedScene.camera===camera&&paintedScene.width===width
+    &&paintedScene.height===height&&paintedScene.dark===dark&&paintedScene.paper===page.paper
+    &&paintedScene.color===page.backgroundColor&&paintedScene.background===activeBackground;
+  if(!sameSurface||paintedScene.elements!==elements) {
+    const append=sameSurface&&sceneAppend?.previous===paintedScene.elements&&sceneAppend.next===elements;
+    renderLayer(sheetBase,page,{...options,layer:append?'append':'base',elements:append?sceneAppend.items:elements});
+    paintedScene={page,camera,width,height,dark,paper:page.paper,color:page.backgroundColor,background:activeBackground,elements};
+  }
+  sceneAppend=null;
+  const floating=pointer?.transform;
+  const selecting=pointer?.type==='box';
+  const selectionPath=pointer?.type==='lasso'?pointer.points:null;
+  const box=selecting?boxFromPoints(pointer.start,pointer.last):floating?transformedBounds(pointer.box,floating):selectionBounds();
+  const hasOverlay=Boolean(pointer?.draft||floating||box||selectionPath);
+  if(hasOverlay||overlayVisible) {
+    renderLayer(sheet,page,{...options,layer:'overlay',draft:pointer?.draft,floating,selection:box,selecting,selectionPath});
+    overlayVisible=hasOverlay;
+  }
+  if(page.board&&minimapOpen) paintMinimap(width,height,dark);
+  paintSelectionControls(box,width,height);
+}
+
+function paintSelectionControls(box,width,height) {
+  const actions=$('selection-tools'), handle=$('selection-handle');
+  actions.hidden=!selection.size||!box||Boolean(pointer)||tool!=='lasso';
+  handle.hidden=actions.hidden;
+  if(actions.hidden) return;
+  actions.querySelector('[data-action="selection-colors"]').disabled=!page.elements.some(item=>selection.has(item.id)&&elementColor(item));
+  const screen=(x,y)=>page.board?project({x,y},page.camera,width,height):{x:x*scale,y:y*scale};
+  const a=screen(box.left,box.top),b=screen(box.right,box.bottom);
+  actions.style.left=Math.max(2,Math.min(width-actions.offsetWidth-2,a.x))+'px';
+  actions.style.top=Math.max(2,Math.min(height-34,a.y-37))+'px';
+  handle.hidden=b.x<0||b.x>width+10||b.y<0||b.y>height+10;
+  if(!handle.hidden) {
+    handle.style.left=Math.min(width-5,b.x)+'px';
+    handle.style.top=Math.min(height-5,b.y)+'px';
+  }
 }
 
 function chooseBackground() {
@@ -467,6 +548,8 @@ function render() {
   desk.classList.toggle('is-board',Boolean(editing&&page.board));
   $('minimap').hidden=!(editing&&page.board&&minimapOpen);
   if(editing) {
+    paintedScene=null;
+    minimapCamera=null;
     libraryObserver.disconnect();
     sheet.setAttribute('aria-label',page.board?'Writable infinite whiteboard':'Writable notebook page');
     renderToolbar();
@@ -540,6 +623,7 @@ function setCamera(camera) {
   scale=camera.zoom;
   paintZoom();
   schedulePaint();
+  if(minimapOpen) schedulePreviews();
   clearTimeout(cameraTimer);
   cameraTimer=setTimeout(()=>{ cameraTimer=0; persist(); },240);
 }
@@ -553,25 +637,28 @@ function zoomBoard(zoom,point={x:sheet.clientWidth/2,y:sheet.clientHeight/2}) {
   setCamera(zoomAround(page.camera,point,zoom,sheet.clientWidth,sheet.clientHeight));
 }
 
-function paintMinimap() {
+function paintMinimap(sheetWidth,sheetHeight,dark) {
+  if(minimapCamera&&minimapViewport?.overview===minimapCamera&&minimapViewport.camera===page.camera
+    &&minimapViewport.width===sheetWidth&&minimapViewport.height===sheetHeight) return;
   const canvas=$('minimap-preview'), width=canvas.width, height=canvas.height;
-  const visible=viewportBounds(page.camera,sheet.clientWidth,sheet.clientHeight);
-  const content=contentBounds(page.elements);
-  const bounds=content?{
-    left:Math.min(visible.left,content.left),top:Math.min(visible.top,content.top),
-    right:Math.max(visible.right,content.right),bottom:Math.max(visible.bottom,content.bottom)
-  }:visible;
-  minimapCamera=mapDrag?.camera??cameraAt(bounds,width,height,17,1,.000001);
-  renderBoard(canvas,page,{camera:minimapCamera,width,height,hidePattern:true,dark:darkPaper(page)});
+  const visible=viewportBounds(page.camera,sheetWidth,sheetHeight);
+  if(!minimapCamera) {
+    const content=contentBounds(page.elements);
+    const bounds=content?{
+      left:Math.min(visible.left,content.left),top:Math.min(visible.top,content.top),
+      right:Math.max(visible.right,content.right),bottom:Math.max(visible.bottom,content.bottom)
+    }:visible;
+    minimapCamera=mapDrag?.camera??cameraAt(bounds,width,height,17,1,.000001);
+    renderBoard(canvas,page,{camera:minimapCamera,width,height,hidePattern:true,dark});
+  }
   const a=project({x:visible.left,y:visible.top},minimapCamera,width,height);
   const b=project({x:visible.right,y:visible.bottom},minimapCamera,width,height);
-  const ctx=canvas.getContext('2d');
-  ctx.setTransform(1,0,0,1,0,0);
-  ctx.fillStyle='#ba735d2b';
-  ctx.strokeStyle=darkPaper(page)?'#efa989':'#94523b';
-  ctx.lineWidth=2;
-  ctx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);
-  ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);
+  const rect=$('minimap-viewport').style;
+  rect.left=a.x/width*100+'%';
+  rect.top=a.y/height*100+'%';
+  rect.width=(b.x-a.x)/width*100+'%';
+  rect.height=(b.y-a.y)/height*100+'%';
+  minimapViewport={overview:minimapCamera,camera:page.camera,width:sheetWidth,height:sheetHeight};
 }
 
 function miniPoint(event) {
@@ -613,17 +700,51 @@ function moveBoardTouch(event) {
 
 function selectionBounds() {
   if(!selection.size) return null;
-  let bounds=null;
-  for(const item of page.elements) {
-    if(!selection.has(item.id)) continue;
-    const box=elementBounds(item);
-    if(!bounds) { bounds={...box}; continue; }
-    bounds.left=Math.min(bounds.left,box.left);
-    bounds.top=Math.min(bounds.top,box.top);
-    bounds.right=Math.max(bounds.right,box.right);
-    bounds.bottom=Math.max(bounds.bottom,box.bottom);
-  }
-  return bounds?{left:bounds.left-7,top:bounds.top-7,right:bounds.right+7,bottom:bounds.bottom+7}:null;
+  const bounds=contentBounds(page.elements.filter(item=>selection.has(item.id)));
+  return bounds?selectionOutline(bounds):null;
+}
+
+function selectionOutline({left,top,right,bottom}) {
+  const padding=7/scale;
+  return {left:left-padding,top:top-padding,right:right+padding,bottom:bottom+padding};
+}
+
+function transformedBounds(box,{x,y,dx,dy,factor}) {
+  return selectionOutline({left:x+(box.left-x)*factor+dx,top:y+(box.top-y)*factor+dy,
+    right:x+(box.right-x)*factor+dx,bottom:y+(box.bottom-y)*factor+dy});
+}
+
+function applySelectionTransform(transform) {
+  if(transform.factor===1&&!transform.dx&&!transform.dy) return;
+  replaceElements(page.elements.map(item=>selection.has(item.id)?transformedElement(item,transform):item));
+}
+
+function startTransform(base,type) {
+  const items=page.elements.filter(item=>selection.has(item.id));
+  const box=contentBounds(items);
+  if(!box) return;
+  pointer={...base,type,box,remaining:page.elements.filter(item=>!selection.has(item.id)),
+    transform:{items,x:box.left,y:box.top,dx:0,dy:0,factor:1}};
+  if(type==='resize') pointer.limits=selectionScaleLimits(items);
+}
+
+function startResize(event) {
+  if(pointer||dialog.open||event.button!==0||!selection.size) return;
+  event.preventDefault();
+  closeMenu();
+  const point=pointFrom(event);
+  startTransform({id:event.pointerId,pointerType:event.pointerType,start:point,last:point},'resize');
+  if(pointer) sheet.setPointerCapture(event.pointerId);
+  schedulePaint();
+}
+
+function resizeSelection(value) {
+  if(!selection.size) return;
+  const items=page.elements.filter(item=>selection.has(item.id));
+  const box=contentBounds(items);
+  if(!box) return;
+  const {min,max}=selectionScaleLimits(items);
+  applySelectionTransform({x:box.left,y:box.top,dx:0,dy:0,factor:Math.max(min,Math.min(max,value))});
 }
 
 function pointFrom(event,bounds=sheet.getBoundingClientRect()) {
@@ -679,12 +800,12 @@ function startPointer(event) {
     pointer={...base,type:'shape',draft:{id:uid(),kind:'shape',mode,color,w,x:point.x,y:point.y,x2:point.x,y2:point.y}};
   }
   if(instrument==='eraser') {
-    pointer={...base,type:'erase',before:clone(page.elements),changed:false};
-    erase(point);
+    pointer={...base,type:'erase',remaining:page.elements};
+    erase(point,point);
   }
   if(instrument==='lasso') {
     const bounds=selectionBounds();
-    if(bounds&&intersects(bounds,boxFromPoints(point,point))) pointer={...base,type:'move',before:clone(page.elements)};
+    if(bounds&&intersects(bounds,boxFromPoints(point,point))) startTransform(base,'move');
     else {
       selection.clear();
       pointer=lassoMode==='freehand'?{...base,type:'lasso',points:[point],travel:0}:{...base,type:'box'};
@@ -694,12 +815,14 @@ function startPointer(event) {
   schedulePaint();
 }
 
-function erase(point) {
+function erase(from,to) {
   const radius=TOOL_SETTINGS.eraser.size/2;
-  const retained=page.elements.filter(item=>!hitElement(item,point,radius));
-  if(retained.length===page.elements.length) return;
-  page.elements=retained;
-  pointer.changed=true;
+  const area=boxFromPoints(from,to,radius);
+  const dx=to.x-from.x,dy=to.y-from.y;
+  const steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/(radius*.9)));
+  const samples=Array.from({length:steps},(_,i)=>({x:from.x+dx*(i+1)/steps,y:from.y+dy*(i+1)/steps}));
+  const retained=pointer.remaining.filter(item=>!intersects(area,elementBounds(item))||!samples.some(point=>hitElement(item,point,radius)));
+  if(retained.length!==pointer.remaining.length) pointer.remaining=retained;
 }
 
 function movePointer(event) {
@@ -748,14 +871,16 @@ function movePointer(event) {
     }
   }
   if(pointer.type==='move') {
-    const dx=point.x-pointer.last.x,dy=point.y-pointer.last.y;
-    for(const item of page.elements) if(selection.has(item.id)) translateElement(item,dx,dy);
+    pointer.transform.dx=point.x-pointer.start.x;
+    pointer.transform.dy=point.y-pointer.start.y;
   }
-  if(pointer.type==='erase') {
-    const {x,y}=pointer.last;
-    const steps=Math.max(1,Math.ceil(Math.hypot(point.x-x,point.y-y)/(TOOL_SETTINGS.eraser.size*.45)));
-    for(let i=1;i<=steps;i++) erase({x:x+(point.x-x)*i/steps,y:y+(point.y-y)*i/steps});
+  if(pointer.type==='resize') {
+    const {start,box,limits}=pointer;
+    const width=Math.max((box.right-box.left),12/scale),height=Math.max((box.bottom-box.top),12/scale);
+    const delta=((point.x-start.x)*width+(point.y-start.y)*height)/(width*width+height*height);
+    pointer.transform.factor=Math.max(limits.min,Math.min(limits.max,1+delta));
   }
+  if(pointer.type==='erase') erase(pointer.last,point);
   pointer.last=point;
   schedulePaint();
 }
@@ -768,7 +893,7 @@ function finishPointer(event) {
   pointer=null;
   sheet.classList.remove('panning');
   if(completed.type==='stroke'||(completed.type==='shape'&&Math.hypot(completed.last.x-completed.start.x,completed.last.y-completed.start.y)>3)) {
-    changeElements(elements=>elements.push(completed.draft));
+    appendElements([completed.draft]);
   }
   if(completed.type==='box'||completed.type==='lasso') {
     const distance=completed.type==='lasso'?completed.travel:
@@ -784,20 +909,16 @@ function finishPointer(event) {
       for(const item of page.elements) if(intersects(area,elementBounds(item))) selection.add(item.id);
     }
   }
-  if((completed.type==='erase'&&completed.changed)||(completed.type==='move'&&
-    (completed.last.x!==completed.start.x||completed.last.y!==completed.start.y))) {
-    makeCheckpoint(completed.before);
-    commitElements();
-  }
+  if(completed.type==='erase'&&completed.remaining!==page.elements) replaceElements(completed.remaining);
+  if(completed.transform) applySelectionTransform(completed.transform);
   schedulePaint();
 }
 
 function cancelPointer() {
   if(!pointer) return;
-  const {id,before}=pointer;
+  const {id}=pointer;
   pointer=null;
   sheet.classList.remove('panning');
-  if(before) page.elements=before;
   if(sheet.hasPointerCapture(id)) sheet.releasePointerCapture(id);
   schedulePaint();
 }
@@ -822,7 +943,7 @@ function traverseHistory(direction) {
   cancelPointer();
   const stack=undoStack(), from=stack[direction], to=stack[direction==='undo'?'redo':'undo'];
   if(!from.length) return;
-  to.push(clone(page.elements));
+  to.push(page.elements);
   page.elements=from.pop();
   selection.clear();
   commitElements();
@@ -848,15 +969,13 @@ function pasteSelection() {
     selection.add(item.id);
   }
   tool='lasso';
-  changeElements(elements=>elements.push(...copies));
+  appendElements(copies);
   renderToolbar();
 }
 
 function removeSelection() {
   if(!selection.size) return;
-  changeElements(elements=>{
-    for(let i=elements.length-1;i>=0;i--) if(selection.has(elements[i].id)) elements.splice(i,1);
-  });
+  replaceElements(page.elements.filter(item=>!selection.has(item.id)));
   selection.clear();
   schedulePaint();
 }
@@ -865,10 +984,54 @@ function elementColor(item) {
   return item.kind==='sticky'?item.fill:item.color;
 }
 
+function saveCustomColors() {
+  try { localStorage.setItem('papertrail.custom-colors',JSON.stringify(customColors)); } catch {}
+}
+
+function useToolColor(color) {
+  TOOL_SETTINGS[tool].color=color;
+  if(tool==='pen') savePenPreferences();
+  renderToolbar();
+}
+
+function customColorDialog(previous=null) {
+  const title=previous?'Edit custom color':'Add custom color';
+  modal(title,`<label>Color<input class="color-field" type="color" name="color" value="${previous??TOOL_SETTINGS[tool].color}" autofocus></label>
+    ${previous?button('palette-remove:'+previous,'trash','Remove color','danger'):''}`,
+  {label:previous?'Save color':'Add color',action:data=>{
+    const color=hexColor(data.get('color'));
+    if(!color) return false;
+    if(previous!==color) {
+      const position=previous?customColors.indexOf(previous):customColors.length;
+      if(previous) customColors.splice(position,1);
+      if(!Object.hasOwn(SWATCHES,color)&&!customColors.includes(color)) customColors.splice(position,0,color);
+      if(previous) {
+        for(const settings of Object.values(TOOL_SETTINGS)) if(settings.color===previous) settings.color=color;
+        savePenPreferences();
+      }
+      saveCustomColors();
+    }
+    useToolColor(color);
+  }});
+}
+
+function removeCustomColor(color) {
+  customColors=customColors.filter(slot=>slot!==color);
+  const defaults={pen:'#302b43',marker:'#f4c851',shape:'#7658c4',text:'#302b43'};
+  for(const [instrument,original] of Object.entries(defaults)) {
+    if(TOOL_SETTINGS[instrument].color===color) TOOL_SETTINGS[instrument].color=original;
+  }
+  savePenPreferences();
+  saveCustomColors();
+  dialog.close();
+  renderToolbar();
+}
+
 function selectionColorMenu(anchor) {
   const colors=new Set(page.elements.filter(item=>selection.has(item.id)).map(elementColor).filter(Boolean));
+  const extra=customColors.filter(color=>!Object.hasOwn(SELECTION_COLORS,color));
   showMenu(anchor,[
-    ...Object.entries(SELECTION_COLORS).map(([color,label])=>option('selection-color:'+color,label,null,{
+    ...[...Object.entries(SELECTION_COLORS),...extra.map(color=>[color,'Custom '+color.toUpperCase()])].map(([color,label])=>option('selection-color:'+color,label,null,{
       swatch:color,checked:colors.size===1&&colors.has(color)
     })),
     null,option('selection-custom','Custom color…','color')
@@ -878,18 +1041,13 @@ function selectionColorMenu(anchor) {
 function recolorSelection(value) {
   const color=hexColor(value);
   if(!color) return;
-  const changed=page.elements.filter(item=>selection.has(item.id)&&elementColor(item)
-    &&(elementColor(item)!==color||(item.kind==='shape'&&item.fill&&item.fill!==color)));
-  if(!changed.length) return;
-  changeElements(()=>{
-    for(const item of changed) {
-      if(item.kind==='sticky') item.fill=color;
-      else {
-        item.color=color;
-        if(item.kind==='shape'&&item.fill) item.fill=color;
-      }
-    }
+  const changed=page.elements.map(item=>{
+    if(!selection.has(item.id)||!elementColor(item)) return item;
+    if(elementColor(item)===color&&(item.kind!=='shape'||!item.fill||item.fill===color)) return item;
+    if(item.kind==='sticky') return {...item,fill:color};
+    return {...item,color,...(item.kind==='shape'&&item.fill?{fill:color}:{})};
   });
+  if(changed.some((item,index)=>item!==page.elements[index])) replaceElements(changed);
 }
 
 function selectionColorDialog() {
@@ -1156,32 +1314,29 @@ function textDialog(point,item) {
     if(!value) { toast('Enter some text.'); return false; }
     const chosenFont=data.get('font');
     TOOL_SETTINGS.text.font=chosenFont;
-    changeElements(elements=>{
-      if(item) Object.assign(item,{value,font:chosenFont});
-      else {
-        const x=page.board?point.x:Math.max(0,Math.min(point.x,page.width*.86));
-        const y=page.board?point.y:Math.max(0,Math.min(point.y,page.height-size));
-        elements.push({id:uid(),kind:'text',x,y,maxWidth:page.board?410:Math.max(1,page.width-x-12),
-          value,size,color,font:chosenFont});
-      }
-    });
+    if(item) replaceElements(page.elements.map(entry=>entry===item?{...item,value,font:chosenFont}:entry));
+    else {
+      const x=page.board?point.x:Math.max(0,Math.min(point.x,page.width*.86));
+      const y=page.board?point.y:Math.max(0,Math.min(point.y,page.height-size));
+      appendElements([{id:uid(),kind:'text',x,y,maxWidth:page.board?410:Math.max(1,page.width-x-12),value,size,color,font:chosenFont}]);
+    }
   }});
 }
 
 function stickyDialog(point,item) {
+  const fillColor=item?.fill??lastStickyColor;
+  const colors=Object.hasOwn(STICKY_COLORS,fillColor)?STICKY_COLORS:{...STICKY_COLORS,[fillColor]:'Custom'};
   modal(item?'Edit sticky note':'New sticky note',`<label>Note<textarea name="value" maxlength="1200" required autofocus>${esc(item?.value??'')}</textarea></label>
-    <label>Color<select name="fill">${options(STICKY_COLORS,item?.fill??lastStickyColor)}</select></label>`,
+    <label>Color<select name="fill">${options(colors,fillColor)}</select></label>`,
   {label:item?'Update note':'Add note',action:data=>{
     const value=String(data.get('value')).trim();
     if(!value) { toast('Enter some text for the note.'); return false; }
     const fill=data.get('fill');
     lastStickyColor=fill;
-    changeElements(elements=>{
-      const note=item??sticky(point.x,point.y,value,fill);
-      Object.assign(note,{value,fill});
-      note.height=stickyHeight(note);
-      if(!item) elements.push(note);
-    });
+    const note=item?{...item,value,fill}:sticky(point.x,point.y,value,fill);
+    note.height=Math.min(30_000,stickyHeight(note));
+    if(item) replaceElements(page.elements.map(entry=>entry===item?note:entry));
+    else appendElements([note]);
   }});
 }
 
@@ -1196,7 +1351,7 @@ function loadPenPreferences() {
     if(!saved) return;
     const {active,profiles}=saved;
     if(Object.hasOwn(PENS,active?.profile)) TOOL_SETTINGS.pen.profile=active.profile;
-    if(/^#[0-9a-f]{6}$/i.test(active?.color)) TOOL_SETTINGS.pen.color=active.color;
+    if(hexColor(active?.color)) TOOL_SETTINGS.pen.color=hexColor(active.color);
     if(Number.isFinite(active?.size)&&active.size>=1&&active.size<=28) TOOL_SETTINGS.pen.size=active.size;
     for(const [profile,settings] of Object.entries(penOptions)) {
       for(const key of Object.keys(settings)) {
@@ -1459,7 +1614,7 @@ function invoke(button) {
   const [action,id,sub]=button.dataset.action.split(':');
   const book=workspace.notebooks.find(item=>item.id===id);
   const p=notebook?.pages.find(item=>item.id===id);
-  if(!['new-menu','size-menu','shape-menu','zoom-menu','page-menu','notebook-menu','selection-colors'].includes(action)) closeMenu();
+  if(!['new-menu','size-menu','shape-menu','zoom-menu','page-menu','notebook-menu','selection-colors','palette-menu'].includes(action)) closeMenu();
   switch(action) {
     case 'filter': showLibrary(id); break;
     case 'library-tab': showLibrary(filter); break;
@@ -1500,11 +1655,11 @@ function invoke(button) {
       renderToolbar();
       break;
     case 'undo': case 'redo': traverseHistory(action); break;
-    case 'color':
-      TOOL_SETTINGS[tool].color=id;
-      if(tool==='pen') savePenPreferences();
-      renderToolbar();
-      break;
+    case 'color': useToolColor(id); break;
+    case 'palette-add': customColorDialog(); break;
+    case 'palette-menu': showMenu(button,customColors.map(color=>option('palette-edit:'+color,'Edit '+color.toUpperCase(),null,{swatch:color}))); break;
+    case 'palette-edit': if(customColors.includes(id)) customColorDialog(id); break;
+    case 'palette-remove': if(customColors.includes(id)) removeCustomColor(id); break;
     case 'size-menu': {
       const sizes={pen:[1,2,3,4,5,8,12,18,28],marker:[12,18,25,32,42],eraser:[8,15,24,36,52],
         shape:[1,2,3,5,8],text:[14,18,25,30,38,48,60]}[tool];
@@ -1530,6 +1685,7 @@ function invoke(button) {
     case 'minimap-toggle':
       minimapOpen=!minimapOpen;
       $('minimap').hidden=!minimapOpen;
+      minimapCamera=null;
       renderStatus();
       schedulePaint();
       break;
@@ -1546,6 +1702,7 @@ function invoke(button) {
     case 'selection-colors': selectionColorMenu(button); break;
     case 'selection-color': recolorSelection(id); break;
     case 'selection-custom': selectionColorDialog(); break;
+    case 'selection-resize': resizeSelection(Number(id)); break;
     case 'selection-delete': removeSelection(); break;
   }
 }
@@ -1573,6 +1730,8 @@ $('export-open').addEventListener('click',event=>showMenu(event.currentTarget,[
   option('export:backup','Editable notebook backup','notebooks')
 ]));
 $('selection-tools').innerHTML=button('selection-colors','color','Color','selection-color-button')+
+  iconButton('selection-resize:.8','minus','Shrink selection',{size:16})+
+  iconButton('selection-resize:1.25','plus','Enlarge selection',{size:16})+
   iconButton('selection-copy','copy','Copy selection',{size:16})+
   iconButton('selection-delete','trash','Delete selection',{size:16});
 $('minimap-controls').innerHTML=`<span>Canvas map</span>${iconButton('center-board','target','Reset canvas view',{size:14})}
@@ -1604,14 +1763,6 @@ dialog.addEventListener('change',event=>{
     dialog.querySelector('[data-board-custom]').hidden=event.target.value!=='custom';
   }
 });
-$('tool-options').addEventListener('change',event=>{
-  if(event.target.type==='color') {
-    TOOL_SETTINGS[tool].color=event.target.value;
-    if(tool==='pen') savePenPreferences();
-    renderToolbar();
-  }
-});
-
 $('import-file').addEventListener('change',event=>{
   const file=event.target.files[0];
   event.target.value='';
@@ -1627,7 +1778,7 @@ $('insert-image').addEventListener('change',async event=>{
     if(placement.p!==page||view!=='editor') { toast('Return to that page before adding an image.'); return; }
     changeTool('lasso');
     selection=new Set([item.id]);
-    changeElements(elements=>elements.push(item));
+    appendElements([item]);
   } catch { toast('Could not open this image.'); }
 });
 
@@ -1638,6 +1789,7 @@ for(const type of ['dragover','drop']) document.addEventListener(type,event=>{
 });
 
 sheet.addEventListener('pointerdown',startPointer);
+$('selection-handle').addEventListener('pointerdown',startResize);
 sheet.addEventListener('pointermove',movePointer);
 sheet.addEventListener('pointerup',finishPointer);
 for(const type of ['pointercancel','lostpointercapture']) sheet.addEventListener(type,event=>{
@@ -1731,15 +1883,20 @@ function releaseSpace() {
 }
 document.addEventListener('keyup',event=>{ if(event.code==='Space') releaseSpace(); });
 window.addEventListener('blur',releaseSpace);
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&cameraTimer) {
+function savePendingCamera() {
+  if(cameraTimer) {
     clearTimeout(cameraTimer);
     cameraTimer=0;
     persist();
   }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) { savePendingCamera(); flushSave(); }
 });
 
 onImageReady(()=>{
+  paintedScene=null;
+  minimapCamera=null;
   schedulePaint();
   if(view==='editor'&&pagesOpen) {
     for(const canvas of $('pages-panel').querySelectorAll('canvas')) {
@@ -1759,6 +1916,10 @@ try {
   if(Object.hasOwn(LASSO_MODES,saved)) lassoMode=saved;
 } catch {}
 try {
+  const saved=JSON.parse(localStorage.getItem('papertrail.custom-colors'));
+  if(Array.isArray(saved)) customColors=[...new Set(saved.map(hexColor).filter(color=>color&&!Object.hasOwn(SWATCHES,color)))];
+} catch {}
+try {
   workspace=await loadWorkspace();
   storedRevision=workspace.revision??0;
 }
@@ -1773,8 +1934,23 @@ minimapOpen=!isCompact.matches;
 loadPenPreferences();
 showLibrary('all');
 
+const desktopHost=globalThis.chrome?.webview;
+desktopHost?.addEventListener('message',async event=>{
+  if(event.data!=='flush-save') return;
+  let revision;
+  do {
+    savePendingCamera();
+    revision=saveRevision;
+    await flushSave();
+  } while(revision!==saveRevision);
+  desktopHost.postMessage(saveStatus==='saved'?'save-complete':'save-incomplete');
+});
+desktopHost?.postMessage('editor-ready');
+
 Promise.all([document.fonts.load('600 28px Caveat'),document.fonts.load('750 28px Caveat'),document.fonts.load('650 13px Inter')]).then(()=>{
   if(view==='editor') {
+    paintedScene=null;
+    minimapCamera=null;
     schedulePaint();
     renderPages();
   }
